@@ -41,6 +41,7 @@ function fakeContext({ webServer = true, credentials = undefined } = {}) {
     routes: {},
     scopes: [],
     warnings: [],
+    infos: [],
   }
 
   /** A scope is a context that can resolve the declared services itself. */
@@ -81,7 +82,9 @@ function fakeContext({ webServer = true, credentials = undefined } = {}) {
   const ctx = {
     fiber: { entry: { options: { id: 'llm-qianfan' } } },
     logger: {
-      info() {},
+      info(message) {
+        state.infos.push(message)
+      },
       warn(message) {
         state.warnings.push(message)
       },
@@ -159,6 +162,37 @@ test('plugin: a throwing scope does not take the provider route down', () => {
   const scope = state.warnings.filter((line) => /usage readout scope failed/.test(line))
   assert.equal(scope.length, 1)
   ctx.inject = originalInject
+})
+
+test('plugin: a wrapped key still resolves whole for the provider route', () => {
+  // `index.js` carries its own copy of the refs parser because importing the
+  // one in `lib/` would create a cycle. This drives the copy through `apply()`
+  // rather than importing it: the startup line reports the key's last four
+  // characters, which a parser that stops at the first physical line gets
+  // wrong. The fixture wraps at a space, the only place the store breaks.
+  const { ctx, state } = fakeContext()
+  const home = mkdtempSync(join(tmpdir(), 'qf-apply-refs-'))
+  const file = join(home, '.credentials.yaml')
+  const head = 'bce-v3/ALTAK-' + 'a'.repeat(40)
+  const tail = 'b'.repeat(40) + '/c0ffee'
+  writeFileSync(file, [
+    'version: 1',
+    'refs:',
+    `  QIANFAN_API_KEY: ${head}`,
+    `    ${tail}`,
+  ].join('\n'), { mode: 0o600 })
+  const before = process.env.QIANFAN_API_KEY
+  delete process.env.QIANFAN_API_KEY
+  try {
+    apply(ctx, { apiKey: '', credentialsFile: file })
+  } finally {
+    if (before !== undefined) process.env.QIANFAN_API_KEY = before
+  }
+  const ready = state.infos.find((line) => /provider "qianfan" ready/.test(line))
+  assert.ok(ready !== undefined, `expected a ready line, got: ${JSON.stringify(state.infos)}`)
+  // The rejoined value ends in `ffee`; a parser that stopped at the first
+  // physical line would end in `aaaa` instead.
+  assert.match(ready, /key \.\.\.ffee\)$/)
 })
 
 test('plugin: no credential leaves a warning and still mounts', () => {
