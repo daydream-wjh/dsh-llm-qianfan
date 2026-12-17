@@ -193,15 +193,14 @@ The adapter is duck-typed rather than extending `LlmAdapter`, so the package car
 
 ```sh
 node --input-type=module -e "await import('./index.js')"   # syntax check
-npm test                                                   # 57 offline checks
+npm test                                                   # 64 offline checks
 ```
 
-Four suites under `verify/`: `usage-meter.test.mjs` (Cookie shape, time zone, both billing modes, window arithmetic), `route.test.mjs` (route contract and gate), `client.test.mjs` (render states), `apply.test.mjs` (`apply()` really registers the routes, and one real stream reaches the meter).
+Four suites under `verify/`: `usage-meter.test.mjs` (Cookie shape, time zone, both billing modes, window arithmetic), `route.test.mjs` (route contract and WebServer-owned admission), `client.test.mjs` (render states), `apply.test.mjs` (`apply()` really registers the routes, and one real stream reaches the meter).
 
 ## License
 
 MIT
-
 ## 访客统计
 
 <picture>

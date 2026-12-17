@@ -190,10 +190,10 @@ macOS 会把 Chrome 的 Cookie 库挡在**完全磁盘访问权限**后面：未
 
 ```sh
 node --input-type=module -e "await import('./index.js')"   # 语法检查
-npm test                                                   # 57 项离线验证
+npm test                                                   # 64 项离线验证
 ```
 
-`verify/` 四个套件：`usage-meter.test.mjs`（Cookie 形状、时区、两种计费模式、窗口算术）、`route.test.mjs`（路由契约与门禁）、`client.test.mjs`（渲染状态）、`apply.test.mjs`（`apply()` 是否真的挂上路由，以及一次真实流式响应是否进得了计量）。
+`verify/` 四个套件：`usage-meter.test.mjs`（Cookie 形状、时区、两种计费模式、窗口算术）、`route.test.mjs`（路由契约与 WebServer 托管准入）、`client.test.mjs`（渲染状态）、`apply.test.mjs`（`apply()` 是否真的挂上路由，以及一次真实流式响应是否进得了计量）。
 
 ## 许可
 
