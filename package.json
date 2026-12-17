@@ -22,7 +22,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test verify/usage-meter.test.mjs verify/route.test.mjs verify/client.test.mjs verify/apply.test.mjs"
+    "test": "node --test verify/model-catalog.test.mjs verify/usage-meter.test.mjs verify/route.test.mjs verify/client.test.mjs verify/apply.test.mjs"
   },
   "dsh": {
     "bundle": {
