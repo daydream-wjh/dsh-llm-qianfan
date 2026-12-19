@@ -56,12 +56,27 @@ test('cookie: accepts a bare header that carries the session', () => {
   assert.equal(normalizeCookie('  BDUSS=ab== ; b=2 '), 'BDUSS=ab==; b=2')
 })
 
-test('cookie: refuses a header without BDUSS, because it cannot authenticate', () => {
-  // Measured: with every non-HttpOnly console cookie present and BDUSS absent,
-  // the quota endpoint answers 302 to the login page. Storing this would mean a
-  // credential that reads as configured and always fails.
+test('cookie: refuses a header without a session ticket, because it cannot authenticate', () => {
+  // Measured: with every non-HttpOnly console cookie present but neither
+  // `BDUSS` nor `bce-sessionid`, the quota endpoint answers 302 to the login
+  // page. Storing this would mean a credential that reads as configured and
+  // always fails.
   assert.equal(normalizeCookie('BAIDUID=abc; bce-passport-stoken=def'), null)
   assert.equal(normalizeCookie('bce-login-accountid=1caf; bce-user-info="x|y"'), null)
+})
+
+test('cookie: accepts a sub-user header whose ticket is bce-sessionid', () => {
+  // A sub-user (BCEPASS) session carries no `BDUSS`; its ticket is
+  // `bce-sessionid`. Measured against the real endpoint: `bce-sessionid` alone
+  // answers 200, so this header is a usable credential and must not be refused.
+  assert.equal(
+    normalizeCookie('bce-auth-type=BCEPASS; bce-sessionid=SESSIONFIXTURE0001; bce-login-accountid=acctfixture9999'),
+    'bce-auth-type=BCEPASS; bce-sessionid=SESSIONFIXTURE0001; bce-login-accountid=acctfixture9999',
+  )
+  assert.equal(
+    normalizeCookie("curl 'https://x/' -H 'cookie: bce-sessionid=abc'"),
+    'bce-sessionid=abc',
+  )
 })
 
 test('cookie: accepts a DevTools Copy-as-cURL command', () => {
@@ -85,7 +100,7 @@ test('cookie: accepts the -b form and double quotes', () => {
   )
 })
 
-test('cookie: a cURL command without BDUSS is still refused', () => {
+test('cookie: a cURL command without a session ticket is still refused', () => {
   assert.equal(normalizeCookie("curl 'https://x/' -H 'cookie: BAIDUID=only'"), null)
 })
 

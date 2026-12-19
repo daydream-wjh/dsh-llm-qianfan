@@ -85,7 +85,7 @@ function fakeCredentials(initial = {}) {
  * @param options.meter - meter state the handlers report.
  * @param options.gate - status the connection gate returns, when set.
  */
-function mount({ credentials, config = {}, meter = null, gate } = {}) {
+function mount({ credentials, config = {}, meter = null, gate, fetchImpl } = {}) {
   const routes = {}
   const ctx = {
     effect(factory) {
@@ -108,6 +108,7 @@ function mount({ credentials, config = {}, meter = null, gate } = {}) {
     configOf: () => config,
     meterOf: () => meter,
     credentialsOf: () => credentials,
+    fetchImpl,
   })
   return routes
 }
@@ -169,8 +170,8 @@ test('usage: only GET and HEAD are accepted', async () => {
 })
 
 test('cookie: a row-config Cookie counts as configured, from config', async () => {
-  // A row-config Cookie must carry BDUSS too, for the same reason a saved one
-  // does: without the session every other console cookie reads as configured
+  // A row-config Cookie must carry a session ticket too, for the same reason a
+  // saved one does: without it every other console cookie reads as configured
   // and then fails upstream.
   const routes = mount({ credentials: fakeCredentials(), config: { cookie: 'BDUSS=abc; BAIDUID=def' } })
   const answer = await call(routes['/qianfan-usage/cookie'], fakeRequest({ url: '/qianfan-usage/cookie' }))
@@ -198,7 +199,7 @@ test('cookie: an inference API key is refused with the reason it is refused', as
   assert.match(answer.body.message, /API Key/)
 })
 
-test('cookie: a header missing BDUSS explains why the readable cookies cannot work', async () => {
+test('cookie: a header missing a session ticket explains why the readable cookies cannot work', async () => {
   const routes = mount({ credentials: fakeCredentials() })
   const answer = await call(
     routes['/qianfan-usage/cookie'],
@@ -213,7 +214,38 @@ test('cookie: a header missing BDUSS explains why the readable cookies cannot wo
   // The fix has to be the one gesture the browser can actually perform, since
   // BDUSS is HttpOnly and never appears in document.cookie.
   assert.match(answer.body.message, /BDUSS/)
+  assert.match(answer.body.message, /bce-sessionid/)
   assert.match(answer.body.message, /Copy as cURL/)
+})
+
+test('cookie: a sub-user Cookie with bce-sessionid is accepted and saved', async () => {
+  // A sub-user (BCEPASS) session has no BDUSS, so keying the save on BDUSS
+  // alone refused a credential that the endpoint answers 200 to. The probe is
+  // stubbed to answer success: this asserts the accept path, not the network.
+  const credentials = fakeCredentials()
+  const routes = mount({
+    credentials,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map(),
+      json: async () => ({
+        success: true,
+        result: { items: [{ billingMode: 'credit', usedCredits: '1', totalCredits: '10', expiresAt: '2099-01-01 00:00:00' }] },
+      }),
+    }),
+  })
+  const answer = await call(
+    routes['/qianfan-usage/cookie'],
+    fakeRequest({
+      method: 'POST',
+      url: '/qianfan-usage/cookie',
+      body: JSON.stringify({ cookie: 'bce-auth-type=BCEPASS; bce-sessionid=SESSIONFIXTURE0001; bce-login-accountid=acctfixture9999' }),
+    }),
+  )
+  assert.equal(answer.body.ok, true)
+  assert.equal(answer.body.saved, true)
+  assert.equal(credentials.refs.get('BAIDU_QIANFAN_COOKIE'), 'bce-auth-type=BCEPASS; bce-sessionid=SESSIONFIXTURE0001; bce-login-accountid=acctfixture9999')
 })
 
 test('cookie: a malformed header is refused without a network round trip', async () => {
