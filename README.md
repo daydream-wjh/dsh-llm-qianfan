@@ -25,9 +25,11 @@ The Token Plan gateway serves a narrow allowlist. Any model outside it returns `
 | --- | --- | --- | --- |
 | `deepseek-v4.1-flash` | 1,441,792 | 393,216 | yes |
 | `deepseek-v4.1-flash-1017` | 1,441,792 | 393,216 | yes |
+| `deepseek-v4.1-flash-1214` | 1,441,792 | 393,216 | yes |
 | `deepseek-v4-pro` | 1,441,792 | 393,216 | no |
 | `deepseek-v4-pro-0813` | 1,441,792 | 393,216 | no |
 | `deepseek-v4-flash-0731` | 1,441,792 | 393,216 | no |
+| `glm-5.4` | 1,179,648 | 131,072 | yes |
 | `glm-5.3` | 1,179,648 | 131,072 | no |
 | `glm-5.3-flash` | 1,179,648 | 131,072 | yes |
 | `glm-5.2` | 1,179,648 | 131,072 | no |
@@ -35,7 +37,7 @@ The Token Plan gateway serves a narrow allowlist. Any model outside it returns `
 | `ernie-5.5-flash-preview` | 2,097,152 | 1,048,576 | no |
 | `ernie-light-dt-1.0` | 1,179,648 | 131,072 | no |
 
-The context and max-output numbers come from Qianfan's public `/v2/models` metadata. The Token Plan `/models` endpoint returns only `id`, `object` and `owned_by`, so it carries no sizing information.
+Checked against the live endpoints on 2026-12-17. The context and max-output numbers come from Qianfan's public `/v2/models` metadata. The Token Plan `/models` endpoint returns only `id`, `object` and `owned_by`, so it carries no sizing information.
 
 ## Reasoning effort is per model, not global
 
@@ -49,8 +51,8 @@ That is the transport envelope. The real ladders are narrower and come from each
 
 | Model | Ladder | Default |
 | --- | --- | --- |
-| DeepSeek V4.x (all five) | `low`, `high`, `max` | `high` |
-| `glm-5.3`, `glm-5.3-flash` | `low`, `high`, `max` | `max` |
+| DeepSeek V4.x (all six) | `low`, `high`, `max` | `high` |
+| `glm-5.4`, `glm-5.3`, `glm-5.3-flash` | `low`, `high`, `max` | `max` |
 | `glm-5.2` | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | `max` |
 | `glm-5.1` | none declared — an explicit effort is rejected | — |
 | `ernie-5.5-flash-preview` | `low`, `medium`, `high` | `high` |
@@ -59,7 +61,7 @@ That is the transport envelope. The real ladders are narrower and come from each
 Sources, quoted in the code next to each constant:
 
 - DeepSeek — <https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/>: `{"reasoning_effort": "low/high/max"}`, effort defaults to `high`, thinking defaults to on. DeepSeek also documents a fold table (minimal→low, medium→high, xhigh→high, ultra→max); those folded values are **not** exposed here, because they do not error — they silently degrade.
-- Zhipu — <https://docs.bigmodel.cn/cn/guide/capabilities/thinking>: GLM-5.3 "only accepts max, high, low; other inputs will error", default `max`, thinking cannot be disabled. GLM-5.2 accepts all seven. `reasoning_effort` is scoped to "GLM-5.2 and above", so GLM-5.1 gets no ladder.
+- Zhipu — <https://docs.bigmodel.cn/cn/guide/capabilities/thinking>: GLM-5.4, GLM-5.3 and GLM-5.3-Flash only accept `max`, `high`, `low`; other inputs error, the default is `max`, and thinking cannot be disabled. GLM-5.4's text parameters match GLM-5.3. GLM-5.2 accepts all seven; `reasoning_effort` is scoped to "GLM-5.2 and above", so GLM-5.1 gets no ladder.
 - Qianfan — <https://cloud.baidu.com/doc/qianfan-docs/s/Wm95lyynv>: ERNIE-5.5-Flash-Preview defaults to `high` with range `low`/`medium`/`high`; ERNIE-Light-DT-1.0 defaults to `max` with range `low`/`high`/`max`.
 
 `glm-5.1` declaring an empty ladder is deliberate: the DSH seam then refuses an explicit `reasoningEffort` for that model instead of forwarding an invented value.
@@ -68,7 +70,7 @@ Sources, quoted in the code next to each constant:
 
 `thinking.type` (`enabled`/`disabled`) controls whether a reasoning pass happens at all; `reasoning_effort` controls how deep it runs. Conflating the two drops reasoning from models that default to on.
 
-`glm-5.3` and `glm-5.3-flash` use forced thinking. Zhipu's documentation says sending `disabled` errors out, but this gateway silently ignores the field instead — so the request omits `thinking` for those two models rather than letting the caller believe reasoning was switched off.
+`glm-5.4`, `glm-5.3` and `glm-5.3-flash` use forced thinking. Zhipu's documentation says sending `disabled` errors out, and this gateway ignores the field for GLM-5.3 anyway — so the request omits `thinking` for these models rather than letting the caller believe reasoning was switched off.
 
 DeepSeek's reasoning models ignore `temperature`, `top_p`, `presence_penalty`, `frequency_penalty`, `logprobs` and `top_logprobs`: setting them does not error and does not take effect.
 
@@ -185,7 +187,7 @@ A failure on the official half never takes the local half down: the row does not
 
 - Reasoning tokens are billed against `max_tokens`, so a small cap can be consumed entirely by thinking and return empty visible text. The plugin materializes `32768` when a caller omits `maxTokens`.
 - `thinking_budget` appears in Qianfan's documentation for DeepSeek thinking models (32k chain-of-thought), but measurements across `100`/`500`/`32768` did not separate from sample noise, so this plugin does not send it.
-- Model metadata is a static catalog. The Token Plan `/models` endpoint returns no capability data, so a newly launched model does not appear until the catalog is updated.
+- Model metadata is a static catalog. The Token Plan `/models` endpoint returns no capability data, so live discovery can surface a new id but its sizing and effort metadata stay unknown until the catalog is updated.
 
 ## Development
 
@@ -193,10 +195,10 @@ The adapter is duck-typed rather than extending `LlmAdapter`, so the package car
 
 ```sh
 node --input-type=module -e "await import('./index.js')"   # syntax check
-npm test                                                   # 57 offline checks
+npm test                                                   # 65 offline checks
 ```
 
-Four suites under `verify/`: `usage-meter.test.mjs` (Cookie shape, time zone, both billing modes, window arithmetic), `route.test.mjs` (route contract and gate), `client.test.mjs` (render states), `apply.test.mjs` (`apply()` really registers the routes, and one real stream reaches the meter).
+Five suites under `verify/`: `model-catalog.test.mjs` (the latest catalog entries, their limits, modality bits and effort ladders), `usage-meter.test.mjs` (Cookie shape, time zone, both billing modes, window arithmetic), `route.test.mjs` (route contract and gate), `client.test.mjs` (render states), `apply.test.mjs` (`apply()` really registers the routes, and one real stream reaches the meter).
 
 ## License
 

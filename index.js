@@ -122,16 +122,18 @@ const DEEPSEEK_EFFORTS = [
 /** Vendor-stated default effort, keyed by the model that publishes it. */
 
 /**
- * GLM-5.3 / GLM-5.3-Flash — https://docs.bigmodel.cn/cn/guide/capabilities/thinking
+ * GLM-5.3 / GLM-5.3-Flash / GLM-5.4 —
+ * https://docs.bigmodel.cn/cn/guide/capabilities/thinking
  *
- * "仅支持 max、high、low，其余输入将报错". Thinking cannot be disabled on
- * these models; the vendor instructs callers to send `enabled` plus
- * `reasoning_effort: low` instead of `disabled`.
+ * "仅支持 max、high、low，其余输入将报错". GLM-5.4 publishes the same ladder
+ * and the same irreversible reasoning switch as GLM-5.3. Thinking cannot be
+ * disabled on these models; the vendor instructs callers to send `enabled`
+ * plus `reasoning_effort: low` instead of `disabled`.
  */
-const GLM53_EFFORTS = [
-  { id: 'low', name: 'Low', description: 'GLM-5.3 light reasoning.' },
-  { id: 'high', name: 'High', description: 'GLM-5.3 enhanced reasoning.' },
-  { id: 'max', name: 'Max', description: 'GLM-5.3 deep reasoning (vendor default).' },
+const GLM53_54_EFFORTS = [
+  { id: 'low', name: 'Low', description: 'GLM-5.3 / GLM-5.4 light reasoning.' },
+  { id: 'high', name: 'High', description: 'GLM-5.3 / GLM-5.4 enhanced reasoning.' },
+  { id: 'max', name: 'Max', description: 'GLM-5.3 / GLM-5.4 deep reasoning (vendor default).' },
 ]
 
 /**
@@ -182,11 +184,13 @@ const ERNIELIGHT_EFFORTS = [
 const CATALOG = [
   { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1441792, maxTokens: 393216, images: true, efforts: DEEPSEEK_EFFORTS, defaultEffort: 'high' },
   { id: 'deepseek-v4.1-flash-1017', name: 'DeepSeek V4.1 Flash 1017', contextWindow: 1441792, maxTokens: 393216, images: true, efforts: DEEPSEEK_EFFORTS, defaultEffort: 'high' },
+  { id: 'deepseek-v4.1-flash-1214', name: 'DeepSeek V4.1 Flash 1214', contextWindow: 1441792, maxTokens: 393216, images: true, efforts: DEEPSEEK_EFFORTS, defaultEffort: 'high' },
   { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', contextWindow: 1441792, maxTokens: 393216, efforts: DEEPSEEK_EFFORTS, defaultEffort: 'high' },
   { id: 'deepseek-v4-pro-0813', name: 'DeepSeek V4 Pro 0813', contextWindow: 1441792, maxTokens: 393216, efforts: DEEPSEEK_EFFORTS, defaultEffort: 'high' },
   { id: 'deepseek-v4-flash-0731', name: 'DeepSeek V4 Flash 0731', contextWindow: 1441792, maxTokens: 393216, efforts: DEEPSEEK_EFFORTS, defaultEffort: 'high' },
-  { id: 'glm-5.3', name: 'GLM-5.3', contextWindow: 1179648, maxTokens: 131072, efforts: GLM53_EFFORTS, defaultEffort: 'max', thinkingAlwaysOn: true },
-  { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash', contextWindow: 1179648, maxTokens: 131072, images: true, efforts: GLM53_EFFORTS, defaultEffort: 'max', thinkingAlwaysOn: true },
+  { id: 'glm-5.4', name: 'GLM-5.4', contextWindow: 1179648, maxTokens: 131072, images: true, efforts: GLM53_54_EFFORTS, defaultEffort: 'max', thinkingAlwaysOn: true },
+  { id: 'glm-5.3', name: 'GLM-5.3', contextWindow: 1179648, maxTokens: 131072, efforts: GLM53_54_EFFORTS, defaultEffort: 'max', thinkingAlwaysOn: true },
+  { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash', contextWindow: 1179648, maxTokens: 131072, images: true, efforts: GLM53_54_EFFORTS, defaultEffort: 'max', thinkingAlwaysOn: true },
   { id: 'glm-5.2', name: 'GLM-5.2', contextWindow: 1179648, maxTokens: 131072, efforts: GLM52_EFFORTS, defaultEffort: 'max' },
   { id: 'glm-5.1', name: 'GLM-5.1', contextWindow: 333824, maxTokens: 131072, efforts: GLM51_EFFORTS },
   { id: 'ernie-5.5-flash-preview', name: 'ERNIE 5.5 Flash Preview', contextWindow: 2097152, maxTokens: 1048576, efforts: ERNIE55_EFFORTS, defaultEffort: 'high' },
@@ -206,10 +210,11 @@ const DEFAULT_MAX_TOKENS = 32768
 /**
  * Models whose `thinking` switch only accepts `enabled`.
  *
- * Derived from the catalog: GLM-5.3 and GLM-5.3-Flash use forced thinking, and
- * the vendor says sending `disabled` errors out. The gateway does not actually
- * reject it (it silently ignores the field), so the request must omit it —
- * otherwise the harness would believe reasoning had been switched off.
+ * Derived from the catalog: GLM-5.4, GLM-5.3 and GLM-5.3-Flash use forced
+ * thinking, and the vendor says sending `disabled` errors out. The gateway
+ * does not reject it on GLM-5.3 (it silently ignores the field), so the
+ * request must omit it — otherwise the harness would believe reasoning had
+ * been switched off.
  */
 const THINKING_ALWAYS_ON = new Set(CATALOG.filter(entry => entry.thinkingAlwaysOn === true).map(entry => entry.id))
 

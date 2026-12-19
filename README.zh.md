@@ -23,9 +23,11 @@
 | --- | --- | --- | --- |
 | `deepseek-v4.1-flash` | 1,441,792 | 393,216 | 支持 |
 | `deepseek-v4.1-flash-1017` | 1,441,792 | 393,216 | 支持 |
+| `deepseek-v4.1-flash-1214` | 1,441,792 | 393,216 | 支持 |
 | `deepseek-v4-pro` | 1,441,792 | 393,216 | 不支持 |
 | `deepseek-v4-pro-0813` | 1,441,792 | 393,216 | 不支持 |
 | `deepseek-v4-flash-0731` | 1,441,792 | 393,216 | 不支持 |
+| `glm-5.4` | 1,179,648 | 131,072 | 支持 |
 | `glm-5.3` | 1,179,648 | 131,072 | 不支持 |
 | `glm-5.3-flash` | 1,179,648 | 131,072 | 支持 |
 | `glm-5.2` | 1,179,648 | 131,072 | 不支持 |
@@ -33,7 +35,7 @@
 | `ernie-5.5-flash-preview` | 2,097,152 | 1,048,576 | 不支持 |
 | `ernie-light-dt-1.0` | 1,179,648 | 131,072 | 不支持 |
 
-上下文与输出上限取自千帆公开的 `/v2/models` 元数据。套餐自己的 `/models` 只返回 `id`、`object`、`owned_by`，不含任何规格信息。
+2026-12-17 按线上接口复核。上下文与输出上限取自千帆公开的 `/v2/models` 元数据；套餐自己的 `/models` 只返回 `id`、`object`、`owned_by`，不含任何规格信息。
 
 ## 思考强度按模型声明，不是全局一张表
 
@@ -47,8 +49,8 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 
 | 模型 | 档位 | 默认 |
 | --- | --- | --- |
-| DeepSeek V4.x（五个） | `low`、`high`、`max` | `high` |
-| `glm-5.3`、`glm-5.3-flash` | `low`、`high`、`max` | `max` |
+| DeepSeek V4.x（六个） | `low`、`high`、`max` | `high` |
+| `glm-5.4`、`glm-5.3`、`glm-5.3-flash` | `low`、`high`、`max` | `max` |
 | `glm-5.2` | `none`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` | `max` |
 | `glm-5.1` | 无档位，显式设置会被拒 | — |
 | `ernie-5.5-flash-preview` | `low`、`medium`、`high` | `high` |
@@ -57,7 +59,7 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 出处逐条引在代码对应常量上方：
 
 - DeepSeek — <https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/>：`{"reasoning_effort": "low/high/max"}`，effort 默认 `high`，思考默认打开。DeepSeek 另有折叠表（minimal→low、medium→high、xhigh→high、ultra→max），这些折叠值**不暴露**，因为它们不报错、只静默降级。
-- 智谱 — <https://docs.bigmodel.cn/cn/guide/capabilities/thinking>：GLM-5.3「仅接受 max、high、low，其余输入将报错」，默认 `max`，且不可关闭思考。GLM-5.2 接受全部七档。`reasoning_effort` 官方限定「GLM-5.2 及以上」，故 GLM-5.1 无档位。
+- 智谱 — <https://docs.bigmodel.cn/cn/guide/capabilities/thinking>：GLM-5.4、GLM-5.3 与 GLM-5.3-Flash「仅接受 max、high、low，其余输入将报错」，默认 `max`，且不可关闭思考；GLM-5.4 的文本参数与 GLM-5.3 保持一致。GLM-5.2 接受全部七档；`reasoning_effort` 官方限定「GLM-5.2 及以上」，故 GLM-5.1 无档位。
 - 千帆 — <https://cloud.baidu.com/doc/qianfan-docs/s/Wm95lyynv>：ERNIE-5.5-Flash-Preview 默认 `high`，取值 `low`/`medium`/`high`；ERNIE-Light-DT-1.0 默认 `max`，取值 `low`/`high`/`max`。
 
 `glm-5.1` 声明空档位是刻意为之：DSH seam 会因此拒绝对它显式设置 `reasoningEffort`，而不是把编造的值转发给网关。
@@ -66,7 +68,7 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 
 `thinking.type`（`enabled`/`disabled`）决定要不要思考，`reasoning_effort` 决定想多深。把两者混为一谈，会让默认开启思考的模型丢掉整段推理。
 
-`glm-5.3` 与 `glm-5.3-flash` 是强制思考。智谱文档说传 `disabled` 会报错，但本网关实测是静默忽略——所以对这两个模型根本不发 `thinking` 字段，避免上层误以为思考已关。
+`glm-5.4`、`glm-5.3` 与 `glm-5.3-flash` 是强制思考。智谱文档说传 `disabled` 会报错，但本网关对 GLM-5.3 的实测表现是静默忽略——所以对这些模型根本不发 `thinking` 字段，避免上层误以为思考已关。
 
 DeepSeek 的思考模型会忽略 `temperature`、`top_p`、`presence_penalty`、`frequency_penalty`、`logprobs`、`top_logprobs`：设了不报错，也不生效。
 
@@ -182,7 +184,7 @@ macOS 会把 Chrome 的 Cookie 库挡在**完全磁盘访问权限**后面：未
 
 - 推理 token 计入 `max_tokens`，上限设太小会只剩思考、正文为空。调用方不传 `maxTokens` 时插件物化 `32768`。
 - 千帆文档提到 DeepSeek 思考模型支持 `thinking_budget`（思维链 32k），但 `100`/`500`/`32768` 三组实测的波动盖过了 budget 差，故本插件不发送该参数。
-- 模型元数据是静态目录。套餐 `/models` 不返回能力数据，新上线的模型需要更新目录才会出现。
+- 模型元数据是静态目录。套餐 `/models` 不返回能力数据，因此动态发现可以先露出新 id，但规格与档位要等目录更新后才有。
 
 ## 开发
 
@@ -190,10 +192,10 @@ macOS 会把 Chrome 的 Cookie 库挡在**完全磁盘访问权限**后面：未
 
 ```sh
 node --input-type=module -e "await import('./index.js')"   # 语法检查
-npm test                                                   # 57 项离线验证
+npm test                                                   # 65 项离线验证
 ```
 
-`verify/` 四个套件：`usage-meter.test.mjs`（Cookie 形状、时区、两种计费模式、窗口算术）、`route.test.mjs`（路由契约与门禁）、`client.test.mjs`（渲染状态）、`apply.test.mjs`（`apply()` 是否真的挂上路由，以及一次真实流式响应是否进得了计量）。
+`verify/` 五个套件：`model-catalog.test.mjs`（最新目录条目、规格、模态位与推理档位）、`usage-meter.test.mjs`（Cookie 形状、时区、两种计费模式、窗口算术）、`route.test.mjs`（路由契约与门禁）、`client.test.mjs`（渲染状态）、`apply.test.mjs`（`apply()` 是否真的挂上路由，以及一次真实流式响应是否进得了计量）。
 
 ## 许可
 
