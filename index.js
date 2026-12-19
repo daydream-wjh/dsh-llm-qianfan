@@ -218,27 +218,86 @@ const THINKING_ALWAYS_ON = new Set(CATALOG.filter(entry => entry.thinkingAlwaysO
  *
  * The harness credentials file stores flat `KEY: 'value'` entries under `refs`.
  * A full YAML parser is not worth a dependency here, and the layout is stable:
- * two-space indent, one key per line, optionally single-quoted value.
+ * two-space indent, one key and its continuations, optionally single-quoted.
  * @param {string} text - raw credentials file contents.
  * @returns {Map<string, string>} resolved refs, values unquoted.
  */
 function parseCredentialRefs(text) {
   const refs = new Map()
   let inRefs = false
+  let key = null
+  let keyIndent = 0
+  let style = 'plain'
+  let value = ''
+
+  /** Commit the value accumulated for the previous key. */
+  const flush = () => {
+    if (key === null) return
+    let scalar = value.trim()
+    // An outer quote belongs to the YAML syntax, not to the value.
+    if (scalar.length >= 2 && (scalar.startsWith("'") || scalar.startsWith('"'))) {
+      scalar = scalar.slice(1, -1)
+    }
+    if (scalar.length > 0) refs.set(key, scalar)
+    key = null
+    keyIndent = 0
+    style = 'plain'
+    value = ''
+  }
+
+  /** Join one continuation line according to the scalar style it continues. */
+  const continueWith = (line) => {
+    const trimmed = line.trim()
+    if (style === 'literal') {
+      value += '\n' + trimmed
+      return
+    }
+    if (style === 'double') {
+      // In a double-quoted scalar a single trailing backslash elides the line
+      // break and the following indentation entirely; an even count is an
+      // escaped backslash, so the break still folds to a space.
+      let escapes = 0
+      while (escapes < value.length && value[value.length - 1 - escapes] === '\\') escapes += 1
+      if (escapes % 2 === 1) {
+        value = value.slice(0, -1) + trimmed
+        return
+      }
+    }
+    value += ' ' + trimmed
+  }
+
+  const indentOf = (line) => /^\s*/.exec(line)[0].length
   for (const line of text.split('\n')) {
     if (/^\S/.test(line)) {
+      flush()
       inRefs = line.startsWith('refs:')
       continue
     }
-    if (!inRefs) continue
+    if (!inRefs || line.trim() === '') continue
+    const indent = indentOf(line)
+    // Deeper than the key that opened this value: a continuation line of it.
+    // The store emits a long value as a wrapped scalar, so treating every
+    // physical line as one key truncates the value at its first line break.
+    if (key !== null && indent > keyIndent) {
+      continueWith(line)
+      continue
+    }
+    flush()
     const match = /^\s+([A-Za-z0-9_.-]+):\s*(.*)$/.exec(line)
     if (match === null) continue
-    let value = match[2].trim()
-    if (value.length >= 2 && (value.startsWith("'") || value.startsWith('"'))) {
-      value = value.slice(1, -1)
+    key = match[1]
+    keyIndent = indent
+    const head = match[2].trim()
+    const block = /^([>|])([+-]?)$/.exec(head)
+    if (block !== null) {
+      style = block[1] === '|' ? 'literal' : 'plain'
+      value = ''
+      continue
     }
-    if (value.length > 0) refs.set(match[1], value)
+    style = /^"/.test(head) ? 'double' : /^'/.test(head) ? 'single' : 'plain'
+    value = head
   }
+  flush()
   return refs
 }
 
