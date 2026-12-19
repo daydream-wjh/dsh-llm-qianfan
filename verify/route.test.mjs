@@ -3,9 +3,9 @@
  *
  * Mounts the real routes against a stub context (a registered-handler map, a
  * stub `webServer`, a stub credential store) and drives them with fake
- * request/response pairs. It proves the route contract — method handling, the
- * gate, what a save does and refuses, what the answer carries — not that a
- * browser renders it.
+ * request/response pairs. It proves the route contract — method handling,
+ * carrier-owned authentication, what a save does and refuses, what the answer
+ * carries — not that a browser renders it.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync } from 'node:fs'
@@ -83,23 +83,29 @@ function fakeCredentials(initial = {}) {
  *   without one.
  * @param options.config - row config the handlers read.
  * @param options.meter - meter state the handlers report.
- * @param options.gate - status the connection gate returns, when set.
+ * @param options.connection - the connection service the context exposes;
+ *   defaults to the permissive legacy gate used by most tests.
  */
-function mount({ credentials, config = {}, meter = null, gate } = {}) {
+function mount({
+  credentials,
+  config = {},
+  meter = null,
+  connection = { requestRejection: () => undefined },
+} = {}) {
   const routes = {}
+  const definitions = {}
   const ctx = {
     effect(factory) {
       factory()
     },
     get(name) {
-      if (name === 'connection') {
-        return gate === undefined ? undefined : { requestRejection: () => gate }
-      }
+      if (name === 'connection') return connection
       return undefined
     },
     webServer: {
       register(route) {
         routes[route.path] = route.handler
+        definitions[route.path] = route
         return () => {}
       },
     },
@@ -109,13 +115,16 @@ function mount({ credentials, config = {}, meter = null, gate } = {}) {
     meterOf: () => meter,
     credentialsOf: () => credentials,
   })
+  // Keep the map shaped like path -> handler for the many route calls, while
+  // still letting the auth tests inspect the registration itself.
+  Object.defineProperty(routes, 'definitions', { value: definitions })
   return routes
 }
 
 /** Drive one handler to completion and return `{ status, body }`. */
-async function call(handler, request) {
+async function call(handler, request, peer) {
   const res = fakeResponse()
-  await handler(request, res)
+  await handler(request, res, peer)
   return { status: res.statusCode, headers: res.headers, body: res.body === '' ? null : JSON.parse(res.body) }
 }
 
@@ -143,12 +152,65 @@ test('routes: both paths are registered on the exact router', () => {
   assert.deepEqual(Object.keys(routes).sort(), ['/qianfan-usage/cookie', '/qianfan-usage/usage'])
 })
 
-test('gate: a rejected request is answered with the gate status and no body', async () => {
-  const routes = mount({ credentials: fakeCredentials(), gate: 403 })
-  const usage = await call(routes['/qianfan-usage/usage'], fakeRequest())
-  assert.equal(usage.status, 403)
-  const cookie = await call(routes['/qianfan-usage/cookie'], fakeRequest())
-  assert.equal(cookie.status, 403)
+test('auth: WebServer-admitted routes never call connection.admit or the legacy gate', async () => {
+  let admitCalls = 0
+  let rejectionCalls = 0
+  const routes = mount({
+    credentials: fakeCredentials(),
+    // This is the DSH 0.3 failure: admit() reads the nested
+    // `connection.authentication` service from the caller's context and throws
+    // when the plugin scope did not inject it. The handler must not call it;
+    // WebServer has already admitted the request and owns the 401/403/503.
+    connection: {
+      admit() {
+        admitCalls += 1
+        throw new Error('cannot get property "connection.authentication" without inject')
+      },
+      requestRejection() {
+        rejectionCalls += 1
+        throw new Error('legacy gate should not be called either')
+      },
+    },
+  })
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(routes.definitions).map(([path, route]) => [path, [route.kind, route.auth]])),
+    {
+      '/qianfan-usage/usage': ['exact', 'required'],
+      '/qianfan-usage/cookie': ['exact', 'required'],
+    },
+  )
+  for (const path of ['/qianfan-usage/usage', '/qianfan-usage/cookie']) {
+    const answer = await call(routes[path], fakeRequest({ url: path }), { principal: { kind: 'owner' } })
+    assert.equal(answer.status, 200, `${path} must answer when WebServer already passed a Peer`)
+  }
+  assert.equal(admitCalls, 0)
+  assert.equal(rejectionCalls, 0)
+})
+
+test('auth: legacy carriers without a Peer still go through requestRejection', async () => {
+  let rejectionCalls = 0
+  const routes = mount({
+    credentials: fakeCredentials(),
+    connection: {
+      requestRejection() {
+        rejectionCalls += 1
+        return 403
+      },
+    },
+  })
+  for (const path of ['/qianfan-usage/usage', '/qianfan-usage/cookie']) {
+    const answer = await call(routes[path], fakeRequest({ url: path }))
+    assert.equal(answer.status, 403)
+    assert.equal(answer.body, null)
+  }
+  assert.equal(rejectionCalls, 2)
+})
+
+test('auth: a carrier that proves neither a Peer nor a legacy gate fails closed', async () => {
+  const routes = mount({ credentials: fakeCredentials(), connection: null })
+  const answer = await call(routes['/qianfan-usage/usage'], fakeRequest({ url: '/qianfan-usage/usage' }))
+  assert.equal(answer.status, 503)
+  assert.equal(answer.body, null)
 })
 
 test('usage: without a Cookie it answers no-cookie *and* the meter', async () => {
