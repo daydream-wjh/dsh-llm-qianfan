@@ -149,6 +149,8 @@ tail /tmp/dsh-qianfan-refresh.out.log                       # 看结果
 
 为什么不能直接复制 Cookie 值：登录票 `BDUSS` 是 **HttpOnly** 的，`document.cookie`（实测该域返回 34 个 Cookie，其中没有 `BDUSS`）、开发者工具「应用」面板的值单元格、以及任何页面脚本能看到的请求头都不含它。实测把这一整套非 HttpOnly Cookie 发给额度接口，仍然是 `302` 跳登录页。`Copy as cURL` 是浏览器里唯一会带上它的动作，所以插件直接接受整段命令并从中抽取 `Cookie` 头。
 
+**子用户同样可用。** 子用户（BCEPASS）会话里根本没有 `BDUSS`，它的票据是 `bce-sessionid`。收口规则两者取一：`BDUSS` **或** `bce-sessionid`。实测整段子用户 Cookie 返回 `200`，只发 `bce-sessionid` 也返回 `200`；而 `bce-session`、`bce-long-term-sessionid`、`JSESSIONID` 单独发都是 `302`。请求的其余部分不变——不需要 `csrftoken`、`Referer`，也不需要浏览器的 `User-Agent`。子用户若看到「未配置」或在保存时被拒，说明所用版本早于这条规则，凭据本身没有问题。
+
 ### 自动提取（macOS，需一次权限授予）
 
 Cookie 是浏览器会话，会过期。除了在设置页粘 Copy as cURL，也可以让脚本从 Chrome 本地加密库直接取：
@@ -162,7 +164,7 @@ macOS 会把 Chrome 的 Cookie 库挡在**完全磁盘访问权限**后面：未
 
 脚本写之前一定先探真实接口，所以过期时随时重跑都安全——不会把能用的凭据换成坏的。也可以挂 cron 让它定期刷新。
 
-存在凭据库的 `BAIDU_QIANFAN_COOKIE`，也可以直接用这个环境变量。存之前会先探一次：登录过期、或少了 `BDUSS`，都不写——否则会得到一个显示「已配置」却永远失败的凭据。
+存在凭据库的 `BAIDU_QIANFAN_COOKIE`，也可以直接用这个环境变量。存之前会先探一次：登录过期、或既没有 `BDUSS` 也没有 `bce-sessionid`（子用户票据），都不写——否则会得到一个显示「已配置」却永远失败的凭据。
 
 ### 本机计量（这台机器实际计费的 token）
 
@@ -190,7 +192,7 @@ macOS 会把 Chrome 的 Cookie 库挡在**完全磁盘访问权限**后面：未
 
 ```sh
 node --input-type=module -e "await import('./index.js')"   # 语法检查
-npm test                                                   # 57 项离线验证
+npm test                                                   # 64 项离线验证
 ```
 
 `verify/` 四个套件：`usage-meter.test.mjs`（Cookie 形状、时区、两种计费模式、窗口算术）、`route.test.mjs`（路由契约与门禁）、`client.test.mjs`（渲染状态）、`apply.test.mjs`（`apply()` 是否真的挂上路由，以及一次真实流式响应是否进得了计量）。

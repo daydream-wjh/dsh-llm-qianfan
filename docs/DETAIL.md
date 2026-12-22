@@ -208,7 +208,26 @@ Cookie 存在凭据库的 `BAIDU_QIANFAN_COOKIE`，也可以走环境变量或�
 
 登录票 `BDUSS` 是 **HttpOnly** 的。实测该域 `document.cookie` 返回 34 个 Cookie，**其中没有 `BDUSS`**；把这一整套发给额度接口，仍然 `302` 跳登录页。开发者工具「应用」面板的值单元格同样看不到它，任何页面脚本能读到的请求头也不含它；请求捕获工具按设计把 `cookie` 显示为 `[redacted]`，也取不到。
 
-浏览器里唯一会带上它的动作是**在网络面板里右键请求 →「Copy as cURL」**。所以插件直接接受整段 cURL 命令（也接受 `-b` / `--cookie` 形态），从中抽出 `Cookie` 头。没有 `BDUSS` 的头部一律拒收，并在错误里指明应该改用 Copy as cURL——否则会存进一个「已配置」但永远失败的凭据。
+浏览器里唯一会带上它的动作是**在网络面板里右键请求 →「Copy as cURL」**。所以插件直接接受整段 cURL 命令（也接受 `-b` / `--cookie` 形态），从中抽出 `Cookie` 头。既没有 `BDUSS` 也没有 `bce-sessionid` 的头部一律拒收，并在错误里指明应该改用 Copy as cURL——否则会存进一个「已配置」但永远失败的凭据。
+
+### 子用户（BCEPASS）：票据是 `bce-sessionid`，不是 `BDUSS`
+
+主用户会话的票据是 `BDUSS`，**子用户会话没有 `BDUSS`**。子用户登录后 Cookie 里是 `bce-auth-type=BCEPASS`、`bce-sessionid=…`、`bce-session=…`、`bce-long-term-sessionid=…`、`JSESSIONID=…` 这一组。所以早期「必须有 `BDUSS`」的收口会把子用户的凭据直接拒在保存之前——而接口本身对子用户是通的。
+
+实测（同一个子用户 Cookie，逐个裁剪后再打真实接口）：
+
+| 发送的 Cookie | 结果 |
+|---|---|
+| 整段子用户 Cookie | `200` |
+| 只发 `bce-sessionid` | `200` |
+| 只发 `bce-session` | `302` |
+| 只发 `bce-long-term-sessionid` | `302` |
+| 只发 `JSESSIONID` | `302` |
+| 只发 `BDUSS`（主用户场景） | `200` |
+
+结论：收口条件是「`BDUSS` **或** `bce-sessionid`」，两者任一即可。`bce-session`、`bce-long-term-sessionid`、`JSESSIONID` 单独都不足以鉴权，不能拿它们当准入条件。额度字段的选读对子用户完全一致（`billingMode: "credit"`、`usedCredits`/`totalCredits` 为字符串、`expiresAt` 为带 `+08:00` 的 ISO 时间，`parseQuota`/`expiryOf`/`amountOf` 都已覆盖）。
+
+另外实测：该接口对请求头的其余部分不敏感——不带头 `csrftoken`、不带头 `Referer`、把 `User-Agent` 换成插件自己的标识，都仍返回 `200`。所以子用户的问题**只**在准入判断这一处，不在请求头。
 
 ### 自动提取（需要一次权限授予）
 
@@ -247,7 +266,7 @@ tail /tmp/dsh-qianfan-refresh.out.log                       # 看结果
 
 ### 为什么提取器不是手写名单
 
-第一版按名字列了 `BDUSS`、`bce-passport-stoken` 等 17 项，`verify` 仍然返回 302。原因是控制台实际认证用的是 `.bce.baidu.com` 域下的 `bce-session`、`bce-long-term-sessionid`，以及精确域名上的 `JSESSIONID`——名单里没有这些。
+第一版按名字列了 `BDUSS`、`bce-passport-stoken` 等 17 项，`verify` 仍然返回 302。缺的不是「哪些名字」，而是没按域和路径把浏览器会发的整套带上；实测真正决定鉴权的是会话票据本身——`BDUSS`（主用户）或 `bce-sessionid`（子用户），见上文「子用户（BCEPASS）」。注意 `bce-session`、`bce-long-term-sessionid`、`JSESSIONID` **单独**发都是 302，它们随整套一起发时才生效，不是准入条件。
 
 现在改为完全复刻浏览器的选择规则：按域后缀（含点/不含点两种语义）、路径前缀、`Secure`、过期时间（`expires_utc` 为 0 表示会话 Cookie）筛选，同名时更长的路径优先。发往 `console.bce.baidu.com` 的真实集合是 **39–40 个 Cookie**，不是 17 个。
 
@@ -292,6 +311,6 @@ tail /tmp/dsh-qianfan-refresh.out.log                       # 看结果
 
 ### 验证
 
-`npm test` 覆盖 57 项：Cookie 形状、时间戳时区、两种计费模式、过期/已释放套餐、重定向归类、窗口算术、路由门禁与写入拒绝、客户端渲染状态、以及 `apply()` 是否真的把两条路由挂上。
+`npm test` 覆盖 64 项：Cookie 形状（含主用户 `BDUSS` 与子用户 `bce-sessionid` 两类票据）、时间戳时区、两种计费模式、过期/已释放套餐、重定向归类、窗口算术、路由门禁与写入拒绝、客户端渲染状态、以及 `apply()` 是否真的把两条路由挂上。
 
-未验证的部分：真实付费账号的控制台响应（离线用官方前端字段名构造）、以及浏览器里的实际绘制。
+已用真实控制台响应核对过（子用户账号，`200` + 真实套餐行）。仍未覆盖：主用户（`BDUSS`）路径的真实响应是沿用同一解析器推断的，未另行实测；以及浏览器里的实际绘制。

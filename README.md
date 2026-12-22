@@ -152,6 +152,8 @@ Paste it in the "Qianfan Token Plan" settings page, **via Copy as cURL**: sign i
 
 Why not just copy the Cookie value: the session ticket `BDUSS` is **HttpOnly**. `document.cookie` returns 34 cookies for the domain and none of them is `BDUSS`; neither the DevTools Application panel's value cell nor any page-side view of a request header carries it. Sending that whole non-HttpOnly set to the quota endpoint still answers `302` to the login page (measured). "Copy as cURL" is the one gesture in the browser that includes it, so the plugin accepts the command verbatim and extracts the `Cookie` header itself.
 
+**Sub-users work too.** A sub-user (BCEPASS) session carries no `BDUSS` at all; its ticket is `bce-sessionid`. The saving rule accepts either one: `BDUSS` **or** `bce-sessionid`. Measured against the real endpoint, a sub-user cookie answers `200`, and so does `bce-sessionid` on its own — whereas `bce-session`, `bce-long-term-sessionid` and `JSESSIONID` on their own each answer `302`. Nothing else about the request changes: no `csrftoken`, `Referer`, or browser `User-Agent` is required. If a sub-user sees "未配置" or is refused at save time, the build predates this rule — the credential itself is fine.
+
 ### Automatic extraction (macOS, needs a one-time grant)
 
 The Cookie is a browser session and it expires. Besides pasting Copy as cURL in the settings page, a script can read it straight from Chrome's encrypted store:
@@ -165,7 +167,7 @@ macOS guards Chrome's cookie database behind **Full Disk Access**: without it, `
 
 The script always probes the real endpoint before writing, so re-running it whenever the session expires is safe — it will not replace a working credential with a broken one. A cron entry works too.
 
-It is stored as the `BAIDU_QIANFAN_COOKIE` credential, and the environment variable of that name works too. A save probes first: an expired login, or a header without `BDUSS`, is not written — otherwise the card would say "configured" beside a credential that always fails.
+It is stored as the `BAIDU_QIANFAN_COOKIE` credential, and the environment variable of that name works too. A save probes first: an expired login, or a header carrying neither `BDUSS` nor `bce-sessionid` (the sub-user ticket), is not written — otherwise the card would say "configured" beside a credential that always fails.
 
 ### Local meter (what this machine actually billed)
 
@@ -193,7 +195,7 @@ The adapter is duck-typed rather than extending `LlmAdapter`, so the package car
 
 ```sh
 node --input-type=module -e "await import('./index.js')"   # syntax check
-npm test                                                   # 57 offline checks
+npm test                                                   # 64 offline checks
 ```
 
 Four suites under `verify/`: `usage-meter.test.mjs` (Cookie shape, time zone, both billing modes, window arithmetic), `route.test.mjs` (route contract and gate), `client.test.mjs` (render states), `apply.test.mjs` (`apply()` really registers the routes, and one real stream reaches the meter).
