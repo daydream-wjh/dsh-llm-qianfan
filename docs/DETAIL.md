@@ -277,7 +277,9 @@ tail /tmp/dsh-qianfan-refresh.out.log                       # 看结果
 | POST | `/qianfan-usage/cookie` | `{ cookie }` → 探测后写入 |
 | DELETE | `/qianfan-usage/cookie` | 清除 |
 
-两条路由都过宿主自己的 `connection.requestRejection` / `admit` 门禁，只有本机已登录页面能读。
+两条路由显式声明 `auth: 'required'`。在 DSH 0.2.3-alpha.1 及以后，WebServer 会在进入 handler 之前完成准入（未登录请求在到达插件前已收到 401/403/503），只有本机已登录页面能读。对不传 Peer 的旧宿主，handler 仍用 `connection.requestRejection` 兜底；两者都不可用时返回 503（fail closed）。
+
+插件 handler 不再二次调用 `connection.admit()`：DSH 0.3 的该方法会读取调用上下文中嵌套的 `connection.authentication` 服务，而插件作用域只声明了 `connection`，该读取会抛错，并被 WebServer 统一包装成空的 HTTP 400（看板表现为「HTTP 400」，本机计量也一并消失）。
 
 ### 降级行为
 
@@ -292,6 +294,6 @@ tail /tmp/dsh-qianfan-refresh.out.log                       # 看结果
 
 ### 验证
 
-`npm test` 覆盖 57 项：Cookie 形状、时间戳时区、两种计费模式、过期/已释放套餐、重定向归类、窗口算术、路由门禁与写入拒绝、客户端渲染状态、以及 `apply()` 是否真的把两条路由挂上。
+`npm test` 覆盖 64 项：Cookie 形状、时间戳时区、两种计费模式、过期/已释放套餐、重定向归类、窗口算术、WebServer 托管准入（并回归验证 handler 不调用 `connection.admit()`，保留旧宿主门禁与 fail-closed）与写入拒绝、客户端渲染状态、以及 `apply()` 是否真的把两条路由挂上。
 
 未验证的部分：真实付费账号的控制台响应（离线用官方前端字段名构造）、以及浏览器里的实际绘制。

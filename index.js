@@ -932,15 +932,20 @@ export function apply(ctx, config) {
   // The usage card needs a Web server to answer from. A headless profile has
   // none, and the provider route must keep working there: the whole feature is
   // mounted inside an optional scope instead of in `inject`, so this plugin
-  // stays active either way. `connection` is declared here because the routes
-  // read its gate — reading a service from a context that never declared it
-  // throws, and the routes would then answer 403 to every browser.
+  // stays active either way. On current DSH the routes declare
+  // `auth: 'required'` and WebServer admits the request before calling the
+  // handler. `connection` stays declared for pre-0.2.3 carriers, whose
+  // WebServer passes no Peer and relies on its legacy `requestRejection` gate.
+  // The handler deliberately does not call `connection.admit()`: in DSH 0.3
+  // that method reads the nested `connection.authentication` service from
+  // this scope, which only injected `connection`, so the read throws.
   if (typeof ctx.inject === 'function') {
     try {
-      // `webServer` and `connection` gate the routes; `credentials` is nested
-      // one level deeper because it is optional: a profile without a credential
-      // store must still serve the readout (the local meter needs no store), it
-      // only has to refuse the Cookie write with an explanation.
+      // `webServer` serves the routes; `connection` is the legacy gate; and
+      // `credentials` is nested one level deeper because it is optional: a
+      // profile without a credential store must still serve the readout (the
+      // local meter needs no store), it only has to refuse the Cookie write
+      // with an explanation.
       ctx.inject(['webServer', 'connection'], (scope) => {
         const store = { value: undefined }
         try {
