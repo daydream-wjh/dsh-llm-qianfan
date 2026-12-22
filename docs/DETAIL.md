@@ -10,15 +10,17 @@
 - 回报用量：`prompt_tokens` 折算成 harness 的互斥三元组——`prompt_tokens_details.cached_tokens` 拆出去当 `cacheReadTokens`，剩余的当 `inputTokens`；千帆的 `prompt_tokens` 是含缓存的全量，直接透传会导致缓存命中率恒为 0
 - 在模型页登记 Token Plan 个人版当前开放的 chat 模型
 
-## 模型清单（2026-11-27 由 `/v2/tokenplan/personal/models` 实测拉取）
+## 模型清单（2026-12-17 由 `/v2/tokenplan/personal/models` 实测拉取）
 
 | 模型 id | 上下文 | 输出上限 | 图片 |
 |---|---|---|---|
-| deepseek-v4.1-flash | 1,441,792 | 393,216 | 是（别名指向 1017 快照） |
+| deepseek-v4.1-flash | 1,441,792 | 393,216 | 是（不带日期的别名） |
 | deepseek-v4.1-flash-1017 | 1,441,792 | 393,216 | 是 |
+| deepseek-v4.1-flash-1214 | 1,441,792 | 393,216 | 是 |
 | deepseek-v4-pro | 1,441,792 | 393,216 | 否 |
 | deepseek-v4-pro-0813 | 1,441,792 | 393,216 | 否 |
 | deepseek-v4-flash-0731 | 1,441,792 | 393,216 | 否 |
+| glm-5.4 | 1,179,648 | 131,072 | 是 |
 | glm-5.3 | 1,179,648 | 131,072 | 否 |
 | glm-5.3-flash | 1,179,648 | 131,072 | 是 |
 | glm-5.2 | 1,179,648 | 131,072 | 否 |
@@ -75,7 +77,7 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 
 这只是**传输信封**，不是各模型的真实档位表。模型会在自己的窄域内再做一次取舍。
 
-### DeepSeek 系列（5 个模型共用）
+### DeepSeek 系列（6 个模型共用）
 
 来源：[DeepSeek 思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/)
 
@@ -88,9 +90,11 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 
 本插件只暴露 `low`、`high`、`max` 三档，默认 `high`。折叠值（minimal/medium/xhigh/ultra）不暴露——它们是「传了也不报错、但会静默降级」的坑，暴露出去等于让调用方以为选到了更细的档。
 
-### GLM-5.3 / GLM-5.3-Flash
+### GLM-5.4 / GLM-5.3 / GLM-5.3-Flash
 
 来源：[智谱 深度思考](https://docs.bigmodel.cn/cn/guide/capabilities/thinking)
+
+GLM-5.4 的[模型说明](https://docs.bigmodel.cn/cn/guide/models/glm-5.4)写明文本参数与 GLM-5.3 保持一致；它的上下文为 1M、最大输出 128K，输入支持视频、图像、文本、文件。DSH seam 的 `ModelModality` 目前只认 `text`/`image`，所以本插件只声明图片输入。
 
 | 项 | 官方定义 |
 |---|---|
@@ -120,8 +124,8 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 
 | 模型 | 档位 | 默认 |
 |---|---|---|
-| deepseek-v4.1-flash / -1017 / v4-pro / v4-pro-0813 / v4-flash-0731 | low, high, max | high |
-| glm-5.3 / glm-5.3-flash | low, high, max | max |
+| deepseek-v4.1-flash / -1017 / -1214 / v4-pro / v4-pro-0813 / v4-flash-0731 | low, high, max | high |
+| glm-5.4 / glm-5.3 / glm-5.3-flash | low, high, max | max |
 | glm-5.2 | none, minimal, low, medium, high, xhigh, max | max |
 | glm-5.1 | （无档位，设了会被拒） | — |
 | ernie-5.5-flash-preview | low, medium, high | high |
@@ -165,7 +169,7 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 - 目录里有的模型 → 拿到完整元数据
 - 目录里没有的（如 `unlimited-ocr-2`）→ 只给 id，留给后续补录
 
-实测发现 12 个模型，其中 `unlimited-ocr-2` 是静态目录未收录的，正好体现动态发现的价值。
+实测发现 14 个模型，其中 `unlimited-ocr-2` 是静态目录未收录的，正好体现动态发现的价值。
 
 ### 安全边界
 
@@ -182,7 +186,7 @@ parameter check failed, reasoning_effort must be none or low or medium or high o
 - `thinking_budget`（思维链长度上限，最小 100）在官方支持清单里只有 `ernie-5.1`，不在本套餐模型内
 - 推理 token 计入 `max_tokens`，上限设太小会只剩思考、正文为空（32 token 上限实测正文全空）
 - 千帆的 Anthropic 兼容通道在 `https://qianfan.baidubce.com/anthropic/tokenplan/personal`，本插件不走它
-- 模型清单是静态内置的，不调用 `/models` 自动发现
+- 模型规格和档位仍来自静态目录；动态 `/models` 只发现 id，并按 id 从目录补全元数据
 
 ## 用量看板：套餐额度 + 本机计量（0.3.0）
 
@@ -292,6 +296,6 @@ tail /tmp/dsh-qianfan-refresh.out.log                       # 看结果
 
 ### 验证
 
-`npm test` 覆盖 57 项：Cookie 形状、时间戳时区、两种计费模式、过期/已释放套餐、重定向归类、窗口算术、路由门禁与写入拒绝、客户端渲染状态、以及 `apply()` 是否真的把两条路由挂上。
+`npm test` 覆盖 65 项：静态目录（最新模型条目、规格、模态位、推理档位与输出上限）、Cookie 形状、时间戳时区、两种计费模式、过期/已释放套餐、重定向归类、窗口算术、路由门禁与写入拒绝、客户端渲染状态、以及 `apply()` 是否真的把两条路由挂上。
 
 未验证的部分：真实付费账号的控制台响应（离线用官方前端字段名构造）、以及浏览器里的实际绘制。
