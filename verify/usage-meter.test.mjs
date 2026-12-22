@@ -7,6 +7,9 @@
  * what a real console answers, because no account is involved.
  */
 import assert from 'node:assert/strict'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import {
@@ -18,6 +21,7 @@ import {
   parseRefs,
   pruneSamples,
   readQuota,
+  resolveCookie,
   sumWindow,
 } from '../lib/usage-meter.js'
 
@@ -306,4 +310,110 @@ test('refs: the credentials file block is read the way the store writes it', () 
   assert.equal(refs.get('QIANFAN_API_KEY'), 'bce-v3/ALTAK-abc')
   assert.equal(refs.get('BAIDU_QIANFAN_COOKIE'), 'BAIDUID=x; bce-login=y')
   assert.equal(refs.has('kind'), false)
+})
+
+/**
+ * Emit one credentials entry the way the store does: a plain scalar wrapped at
+ * the emitter's width, with breaks taken at spaces and every continuation line
+ * indented past the key. This is the shape that hid the truncation — a
+ * one-line fixture never produced a second physical line to drop.
+ * @param key - the ref name.
+ * @param value - the scalar to wrap.
+ * @param width - column the emitter wraps at.
+ * @returns the entry's lines, first line included, continuation indented.
+ */
+function foldEntry(key, value, width = 80) {
+  const head = `  ${key}: `
+  const indent = '    '
+  const lines = []
+  let line = head
+  for (const word of value.split(' ')) {
+    const fits = line === head
+      ? line.length + word.length <= width
+      : line.length + 1 + word.length <= width
+    if (fits) line += line === head ? word : ' ' + word
+    else {
+      lines.push(line)
+      line = indent + word
+    }
+  }
+  lines.push(line)
+  return lines
+}
+
+test('refs: a long value folded by the store is rejoined, not cut at the first line', () => {
+  // The real failure: a long Cookie is wrapped by the store, and a
+  // line-oriented parser kept only its first line. That header then has no
+  // BDUSS, so `normalizeCookie` refused it and the card said
+  // "未配置控制台 Cookie" while the credential was present and valid.
+  // The values here are synthetic: a fixture must never carry a real session.
+  const cookie = [
+    'BAIDUID=' + 'a1'.repeat(10) + ':FG=1',
+    'BAIDUID_BFESS=' + 'a1'.repeat(10) + ':FG=1',
+    '__bce-console-referrer__=https://console.bce.baidu.com/',
+    'ppfuid=' + 'b2'.repeat(16),
+    '__bid_n=' + 'c3'.repeat(11),
+    'BDUSS=' + 'd4'.repeat(96),
+    'bce-login-type=PASSPORT',
+    'bce-login-accountid=' + 'e5'.repeat(16),
+    'bce-sessionid=' + 'f6'.repeat(17),
+  ].join('; ')
+  const refs = parseRefs(['version: 1', 'refs:', ...foldEntry('BAIDU_QIANFAN_COOKIE', cookie)].join('\n'))
+  assert.equal(refs.get('BAIDU_QIANFAN_COOKIE'), cookie)
+  // The whole point: the session ticket survives, so the header qualifies.
+  assert.match(refs.get('BAIDU_QIANFAN_COOKIE'), /BDUSS=d4d4/)
+  assert.notEqual(normalizeCookie(refs.get('BAIDU_QIANFAN_COOKIE')), null)
+})
+
+test('refs: a folded block scalar (\u003e-) reads the same as the plain wrapped form', () => {
+  const cookie = 'BAIDUID=abc; BDUSS=defghijklmnopqrstuvwxyz0123456789; bce-login=x'
+  const refs = parseRefs([
+    'refs:',
+    '  BAIDU_QIANFAN_COOKIE: >-',
+    '    BAIDUID=abc; BDUSS=defghijklmnopqrstuvwxyz0123456789;',
+    '    bce-login=x',
+  ].join('\n'))
+  assert.equal(refs.get('BAIDU_QIANFAN_COOKIE'), cookie)
+})
+
+test('refs: a literal block scalar (|) keeps its newlines', () => {
+  // A PEM-shaped value is the case where folding would corrupt the payload, so
+  // the one block style that means "keep the breaks" must not be folded.
+  const refs = parseRefs([
+    'refs:',
+    '  SOME_KEY: |',
+    '    line1',
+    '    line2',
+  ].join('\n'))
+  assert.equal(refs.get('SOME_KEY'), 'line1\nline2')
+})
+
+test('refs: a continuation line does not become a key of its own', () => {
+  const refs = parseRefs([
+    'refs:',
+    '  A: one two three',
+    '    four five',
+    '  B: six',
+  ].join('\n'))
+  assert.deepEqual([...refs.keys()], ['A', 'B'])
+  assert.equal(refs.get('A'), 'one two three four five')
+  assert.equal(refs.get('B'), 'six')
+})
+
+test('resolveCookie: a store-written file yields the whole header, not the first line', () => {
+  const sandbox = mkdtempSync(join(tmpdir(), 'qf-refs-test-'))
+  const cookie = 'BAIDUID=abc:FG=1; BDUSS=' + 'z'.repeat(180) + '; bce-login-accountid=deadbeef'
+  const file = join(sandbox, '.credentials.yaml')
+  const text = ['version: 1', 'refs:', ...foldEntry('BAIDU_QIANFAN_COOKIE', cookie), 'records:\n  x:\n    kind: grant'].join('\n')
+  writeFileSync(file, text + '\n', { mode: 0o600 })
+  const before = process.env.BAIDU_QIANFAN_COOKIE
+  process.env.BAIDU_QIANFAN_COOKIE = ''
+  try {
+    const resolved = resolveCookie({ credentialsFile: file })
+    assert.notEqual(resolved, null)
+    assert.match(resolved, /BDUSS=z{180}/)
+  } finally {
+    if (before === undefined) delete process.env.BAIDU_QIANFAN_COOKIE
+    else process.env.BAIDU_QIANFAN_COOKIE = before
+  }
 })
